@@ -9,6 +9,8 @@ import { MinHeap } from './MinHeap';
 
 import isNode from 'detect-node';
 
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
 function isExpired<T>(entry: CacheValue<T>, now: number): boolean {
 	// Match the heap, which removes an entry even when the timer fires exactly on time.
 	return now >= entry.created + entry.ttl;
@@ -284,8 +286,10 @@ export class Cache<K, T> {
 			return;
 		}
 
-		const now = getMilliseconds();
-		const delay = Math.max(0, earliestExpiration - now);
+		// Avoid truncating fractional delays or overflowing the signed 32-bit timer limit.
+		// Cleanup checks the original deadline and schedules any remaining time.
+		const remaining = earliestExpiration - getMilliseconds();
+		const delay = Math.min(MAX_TIMER_DELAY_MS, Math.max(0, Math.ceil(remaining)));
 
 		if (isNode) {
 			this.timeoutHandle = setTimeout(() => this.cleanup(), delay);

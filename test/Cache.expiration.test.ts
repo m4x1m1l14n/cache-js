@@ -97,4 +97,27 @@ describe('Cache expiration', () => {
 		jest.runOnlyPendingTimers();
 		expect(expired).toHaveBeenCalledTimes(1);
 	});
+
+	test('schedules fractional TTLs at the first whole millisecond after the deadline', () => {
+		const expired = jest.fn();
+		cache.set(1, 'value', 10.5, expired);
+
+		jest.advanceTimersToNextTimer();
+		expect(Date.now()).toBe(11);
+		expect(expired).toHaveBeenCalledTimes(1);
+	});
+
+	test('rechecks a long TTL at the timer limit and expires after the remaining delay', () => {
+		const maxDelay = 2 ** 31 - 1;
+		const expired = jest.fn();
+		cache.set(1, 'value', maxDelay + 10, expired);
+
+		jest.advanceTimersToNextTimer();
+		expect(Date.now()).toBe(maxDelay);
+		expect(expired).not.toHaveBeenCalled();
+
+		jest.advanceTimersByTime(10);
+		expect(expired).toHaveBeenCalledTimes(1);
+		expect(cache.size).toBe(0);
+	});
 });
