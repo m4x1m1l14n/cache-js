@@ -9,12 +9,25 @@ import { MinHeap } from './MinHeap';
 
 import isNode from 'detect-node';
 
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
+function isExpired<T>(entry: CacheValue<T>, now: number): boolean {
+	// Match the heap, which removes an entry even when the timer fires exactly on time.
+	return now >= entry.created + entry.ttl;
+}
+
 export class Cache<K, T> {
 	private options: Required<CacheOptions>;
 	private cache = new Map<K, CacheValue<T>>();
 	private timeoutHandle: NodeJS.Timeout | number | null = null;
 	private expirationHeap = new MinHeap<K>();
 	private destroyed = false;
+
+	private ensureNotDestroyed(): void {
+		if (this.destroyed) {
+			throw new Error('Cache instance has been destroyed');
+		}
+	}
 
 	constructor(options?: CacheOptions) {
 		this.options = {
@@ -33,9 +46,7 @@ export class Cache<K, T> {
 	}
 
 	public set(key: K, value: T, ttl?: number, callback?: ExpirationCallback<T>): Cache<K, T> {
-		if (this.destroyed) {
-			throw new Error('Cache instance has been destroyed');
-		}
+		this.ensureNotDestroyed();
 
 		const now = getMilliseconds();
 		const itemTTL = ttl ?? this.options.defaultTTL;
@@ -73,9 +84,7 @@ export class Cache<K, T> {
 	 * @param refresh True to refresh item TTL or false to not
 	 */
 	public get(key: K, refresh = false): T | undefined {
-		if (this.destroyed) {
-			throw new Error('Cache instance has been destroyed');
-		}
+		this.ensureNotDestroyed();
 
 		const wrapped = this.cache.get(key);
 		if (!wrapped) {
@@ -85,7 +94,7 @@ export class Cache<K, T> {
 		const now = getMilliseconds();
 
 		// Check if item is expired
-		if (wrapped.ttl !== Number.POSITIVE_INFINITY && now > wrapped.created + wrapped.ttl) {
+		if (isExpired(wrapped, now)) {
 			// Item is expired, remove it
 			this.cache.delete(key);
 			this.expirationHeap.removeByKey(key);
@@ -136,9 +145,7 @@ export class Cache<K, T> {
 	}
 
 	public has(key: K): boolean {
-		if (this.destroyed) {
-			throw new Error('Cache instance has been destroyed');
-		}
+		this.ensureNotDestroyed();
 
 		const wrapped = this.cache.get(key);
 		if (!wrapped) {
@@ -147,7 +154,7 @@ export class Cache<K, T> {
 
 		// Check if item is expired
 		const now = getMilliseconds();
-		if (wrapped.ttl !== Number.POSITIVE_INFINITY && now > wrapped.created + wrapped.ttl) {
+		if (isExpired(wrapped, now)) {
 			// Item is expired, remove it
 			this.cache.delete(key);
 			this.expirationHeap.removeByKey(key);
@@ -163,9 +170,7 @@ export class Cache<K, T> {
 	}
 
 	public delete(key: K): boolean {
-		if (this.destroyed) {
-			throw new Error('Cache instance has been destroyed');
-		}
+		this.ensureNotDestroyed();
 
 		const result = this.cache.delete(key);
 
@@ -179,9 +184,7 @@ export class Cache<K, T> {
 	}
 
 	public mdelete(keys: K[]): Cache<K, T> {
-		if (this.destroyed) {
-			throw new Error('Cache instance has been destroyed');
-		}
+		this.ensureNotDestroyed();
 
 		let deletedAny = false;
 		for (const key of keys) {
@@ -200,17 +203,13 @@ export class Cache<K, T> {
 	}
 
 	public get size(): number {
-		if (this.destroyed) {
-			throw new Error('Cache instance has been destroyed');
-		}
+		this.ensureNotDestroyed();
 
 		return this.cache.size;
 	}
 
 	public forEach(cb: (value: T, key: K) => void): void {
-		if (this.destroyed) {
-			throw new Error('Cache instance has been destroyed');
-		}
+		this.ensureNotDestroyed();
 
 		this.cache.forEach((value, key) => {
 			cb(value.value, key);
@@ -237,7 +236,7 @@ export class Cache<K, T> {
 
 			// Check if the item still exists in cache and is actually expired
 			const cached = this.cache.get(nextExpiration.key);
-			if (cached && now > cached.created + cached.ttl) {
+			if (cached && isExpired(cached, now)) {
 				// Item is expired, remove it
 				this.cache.delete(nextExpiration.key);
 
@@ -287,8 +286,10 @@ export class Cache<K, T> {
 			return;
 		}
 
-		const now = getMilliseconds();
-		const delay = Math.max(0, earliestExpiration - now);
+		// Avoid truncating fractional delays or overflowing the signed 32-bit timer limit.
+		// Cleanup checks the original deadline and schedules any remaining time.
+		const remaining = earliestExpiration - getMilliseconds();
+		const delay = Math.min(MAX_TIMER_DELAY_MS, Math.max(0, Math.ceil(remaining)));
 
 		if (isNode) {
 			this.timeoutHandle = setTimeout(() => this.cleanup(), delay);
