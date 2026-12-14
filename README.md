@@ -49,7 +49,7 @@ Cache behavior can be altered with `options` object passed to its constructor. F
 | defaultTTL     | Infinity      | Default TTL for all added entries                                                                                                                        |
 | maxItems       | 1000          | Maximum number of entries stored in cache                                                                                                                |
 
-**Expiration Accuracy**: Cache entries now expire at their exact TTL expiration time rather than being checked periodically. This provides better accuracy and performance by scheduling cleanup events precisely when items expire, instead of checking all items at fixed intervals.
+TTL is measured in milliseconds. An entry expires when the time since it was set or last refreshed reaches its TTL. A TTL of zero expires immediately. If the event loop delays cleanup, `get`, `has` and `take` still treat the entry as expired, even when `get` requests a refresh. The timer or the first such lookup removes the entry and calls its expiration callback once.
 
 Example:
 

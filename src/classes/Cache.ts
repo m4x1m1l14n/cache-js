@@ -9,6 +9,11 @@ import { MinHeap } from './MinHeap';
 
 import isNode from 'detect-node';
 
+function isExpired<T>(entry: CacheValue<T>, now: number): boolean {
+	// Match the heap, which removes an entry even when the timer fires exactly on time.
+	return now >= entry.created + entry.ttl;
+}
+
 export class Cache<K, T> {
 	private options: Required<CacheOptions>;
 	private cache = new Map<K, CacheValue<T>>();
@@ -87,7 +92,7 @@ export class Cache<K, T> {
 		const now = getMilliseconds();
 
 		// Check if item is expired
-		if (wrapped.ttl !== Number.POSITIVE_INFINITY && now > wrapped.created + wrapped.ttl) {
+		if (isExpired(wrapped, now)) {
 			// Item is expired, remove it
 			this.cache.delete(key);
 			this.expirationHeap.removeByKey(key);
@@ -147,7 +152,7 @@ export class Cache<K, T> {
 
 		// Check if item is expired
 		const now = getMilliseconds();
-		if (wrapped.ttl !== Number.POSITIVE_INFINITY && now > wrapped.created + wrapped.ttl) {
+		if (isExpired(wrapped, now)) {
 			// Item is expired, remove it
 			this.cache.delete(key);
 			this.expirationHeap.removeByKey(key);
@@ -229,7 +234,7 @@ export class Cache<K, T> {
 
 			// Check if the item still exists in cache and is actually expired
 			const cached = this.cache.get(nextExpiration.key);
-			if (cached && now > cached.created + cached.ttl) {
+			if (cached && isExpired(cached, now)) {
 				// Item is expired, remove it
 				this.cache.delete(nextExpiration.key);
 
